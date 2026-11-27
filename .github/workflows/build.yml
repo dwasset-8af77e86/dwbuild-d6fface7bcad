@@ -1,0 +1,67 @@
+name: build-slim-templates
+on:
+  workflow_dispatch:
+
+env:
+  SCONS_FLAGS: >
+    disable_3d=yes vulkan=no opengl3=yes optimize=size debug_symbols=no
+    module_astcenc_enabled=no module_basis_universal_enabled=no module_bcdec_enabled=no module_betsy_enabled=no
+    module_bmp_enabled=no module_camera_enabled=no module_csg_enabled=no module_cvtt_enabled=no module_dds_enabled=no
+    module_etcpak_enabled=no module_fbx_enabled=no module_glslang_enabled=no module_gltf_enabled=no
+    module_godot_physics_3d_enabled=no module_gridmap_enabled=no module_hdr_enabled=no module_interactive_music_enabled=no
+    module_jolt_physics_enabled=no module_ktx_enabled=no module_lightmapper_rd_enabled=no module_meshoptimizer_enabled=no
+    module_mobile_vr_enabled=no module_navigation_3d_enabled=no module_noise_enabled=no module_objectdb_profiler_enabled=no
+    module_openxr_enabled=no module_raycast_enabled=no module_text_server_fb_enabled=no module_tga_enabled=no
+    module_tinyexr_enabled=no module_upnp_enabled=no module_vhacd_enabled=no module_visual_shader_enabled=no
+    module_webrtc_enabled=no module_websocket_enabled=no module_webxr_enabled=no module_xatlas_unwrap_enabled=no
+    module_zip_enabled=no
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/share/swift \
+            /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/emulator \
+            /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/cmake || true
+          df -h / | tail -1
+
+      - name: Install SCons and NDK 29.0.14206865
+        run: |
+          pip install scons
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
+          ls "$ANDROID_HOME/ndk/29.0.14206865" | head -3
+
+      - name: Get Godot 4.7.2-stable source
+        run: |
+          curl -sL -o godot.tar.gz https://github.com/godotengine/godot/archive/refs/tags/4.7.2-stable.tar.gz
+          tar xzf godot.tar.gz
+          mv godot-4.7.2-stable godot-src
+
+      - name: Build arm64 (arm64-v8a)
+        run: |
+          cd godot-src
+          scons platform=android target=template_release arch=arm64 -j"$(nproc)" $SCONS_FLAGS
+
+      - name: Build arm32 (armeabi-v7a)
+        run: |
+          cd godot-src
+          scons platform=android target=template_release arch=arm32 -j"$(nproc)" $SCONS_FLAGS
+
+      - name: Report sizes
+        run: |
+          ls -la godot-src/platform/android/java/lib/libs/release/arm64-v8a/libgodot_android.so \
+                 godot-src/platform/android/java/lib/libs/release/armeabi-v7a/libgodot_android.so
+          sha256sum godot-src/platform/android/java/lib/libs/release/*/libgodot_android.so
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: slim-libgodot
+          path: |
+            godot-src/platform/android/java/lib/libs/release/arm64-v8a/libgodot_android.so
+            godot-src/platform/android/java/lib/libs/release/armeabi-v7a/libgodot_android.so
+          compression-level: 9
